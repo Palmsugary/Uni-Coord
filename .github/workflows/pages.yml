@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Collect site files
         run: |
           mkdir _site
@@ -52,9 +52,21 @@ jobs:
           else
             echo "::warning::Couldn't download the calendar link; publishing without a fresh timetable."
           fi
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+          # v4+ drops dotfiles by default; keep .nojekyll.
+          include-hidden-files: true
+      # GitHub sometimes reports "No artifacts named github-pages were found" when the
+      # deploy asks for the artifact a split second after it was uploaded. If the first
+      # try fails, wait and try once more before failing the run.
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Wait before retrying deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
